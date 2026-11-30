@@ -1,6 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { isAuthorized, unauthorized } from "./auth";
 import { exportJson, exportZip } from "./export";
+import { isIndexPath, renderIndex } from "./indexfile";
 import { createMcpServer } from "./mcp";
 import { DEFAULT_MAX_BODY_BYTES, MAX_REQUEST_BYTES, byteLength, pathSchema } from "./schemas";
 import { D1MemoryStore } from "./storage/d1";
@@ -98,6 +99,11 @@ async function handleMcp(request: Request, env: Env, store: MemoryStore, baseUrl
 async function handleMemoryGet(rest: string, store: MemoryStore): Promise<Response> {
   const parsed = pathSchema.safeParse(`/${rest}`);
   if (!parsed.success) return json({ error: "invalid path" }, 400);
+  if (isIndexPath(parsed.data)) {
+    return new Response(await renderIndex(store), {
+      headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
   const m = await store.get(parsed.data);
   if (!m) return json({ error: "not found" }, 404);
   return new Response(m.body, {
