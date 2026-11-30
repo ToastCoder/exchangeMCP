@@ -106,11 +106,65 @@ Try it with the MCP Inspector (`npx @modelcontextprotocol/inspector`): choose tr
 
 ### 5. Deploy
 
+To deploy automatically from GitHub instead, see [CI/CD with GitHub Actions](#cicd-with-github-actions).
+
 ```bash
 npm run deploy                              # wrangler deploy
 ```
 
 Your endpoint is `https://exchange-mcp.<your-subdomain>.workers.dev/mcp`.
+
+## CI/CD with GitHub Actions
+
+`.github/workflows/ci.yml` runs the typecheck and tests on every pull request. On a push to the default branch (or a manual **Run workflow**) it also applies D1 migrations and deploys. The workflow holds no account details: everything comes from GitHub secrets, so it works unchanged in your fork.
+
+### 1. One-time Cloudflare setup
+
+Create the database once (the pipeline doesn't create it):
+
+```bash
+npx wrangler d1 create exchange
+```
+
+If you have never deployed a Worker on the account, also choose your `workers.dev` subdomain in the Cloudflare dashboard (Workers & Pages).
+
+### 2. Create a Cloudflare API token
+
+In the Cloudflare dashboard go to **My Profile → API Tokens → Create Token**. Start from the **Edit Cloudflare Workers** template, **add the permission Account → D1 → Edit**, and limit it to your account. Your account ID is shown on the Workers & Pages overview (or run `npx wrangler whoami`).
+
+### 3. Add GitHub secrets
+
+Repository **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Required | Purpose |
+| --- | --- | --- |
+| `CLOUDFLARE_API_TOKEN` | yes | Lets the workflow migrate and deploy |
+| `CLOUDFLARE_ACCOUNT_ID` | yes | Which Cloudflare account to deploy to |
+| `EXCHANGE_TOKEN` | optional | Your MCP access token (16+ characters, `openssl rand -hex 32`). If set, it is copied to the Worker on each deploy, **overwriting** the current value. If unset, the Worker's secret is left alone |
+| `WORKER_URL` | optional | e.g. `https://exchange-mcp.<your-subdomain>.workers.dev`, for a `/health` check after deploy |
+
+Or with the GitHub CLI, which prompts for each value so it doesn't end up in your shell history:
+
+```bash
+gh secret set CLOUDFLARE_API_TOKEN
+gh secret set CLOUDFLARE_ACCOUNT_ID
+gh secret set EXCHANGE_TOKEN
+gh secret set WORKER_URL
+```
+
+Without the two required secrets, the deploy job is skipped with a notice and tests still run.
+
+If you never set `EXCHANGE_TOKEN` in GitHub, set it once with `npx wrangler secret put EXCHANGE_TOKEN`. Otherwise every request returns 401.
+
+### 4. Deploy
+
+Push or merge to the default branch, or use **Actions → CI/CD → Run workflow**.
+
+### Security notes
+
+- Logs of a public repository are public. Wrangler output is piped through `scripts/redact.sh`, which masks resource IDs, `workers.dev` hostnames and email addresses.
+- Pull requests, including those from forks, only run tests. They never deploy or receive your secrets.
+- Anyone who can push to the default branch can deploy and could read the secrets through a modified workflow. Protect the branch if others have write access.
 
 ## Connecting AI clients
 
@@ -200,6 +254,8 @@ src/schemas.ts             zod schemas, path normalisation, size limits
 src/export.ts              JSON / zip export
 src/storage/types.ts       MemoryStore interface
 src/storage/d1.ts          D1 implementation
+.github/workflows/ci.yml   tests on PRs, deploy from the default branch
+scripts/redact.sh          masks IDs and hostnames in CI logs
 test/                      Vitest suites
 ```
 
