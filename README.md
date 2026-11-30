@@ -36,6 +36,7 @@ Paths are normalised to lowercase, get a leading `/`, and get `.md` appended if 
 | `write_memory(path, description, body, tags?, source)` | Create or overwrite |
 | `append_memory(path, content, source)` | Append lines to an existing memory (atomic, size-checked) |
 | `delete_memory(path)` | Delete a memory |
+| `health_check()` | Server version, database status, memory count and latency (needs auth) |
 | `search(query)` | ChatGPT connector alias. Returns one text item: `{"results":[{"id","title","url"}]}` |
 | `fetch(id)` | ChatGPT connector alias. Returns one text item: `{"id","title","text","url","metadata"}` |
 

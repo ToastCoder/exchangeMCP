@@ -221,6 +221,27 @@ export function createMcpServer({ store, baseUrl, maxBodyBytes }: ServerOptions)
     },
   );
 
+  server.registerTool(
+    "health_check",
+    {
+      title: "Health check",
+      description: "Check that the memory server and its database are working. Use when memory calls fail.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      const started = Date.now();
+      const status = { server: SERVER_NAME, version: SERVER_VERSION };
+      try {
+        const memories = await store.count();
+        return text(JSON.stringify({ ...status, status: "ok", database: "ok", memories, latency_ms: Date.now() - started }));
+      } catch {
+        // Database error details are deliberately not returned to the client.
+        return error(JSON.stringify({ ...status, status: "error", database: "unreachable" }));
+      }
+    },
+  );
+
   // ---- ChatGPT connector compatibility (search / fetch) ----
 
   server.registerTool(

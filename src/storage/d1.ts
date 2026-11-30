@@ -166,6 +166,11 @@ export class D1MemoryStore implements MemoryStore {
     return [];
   }
 
+  async count(): Promise<number> {
+    const row = await this.db.prepare("SELECT COUNT(*) AS n FROM memories").first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
   async all(): Promise<Memory[]> {
     const { results } = await this.db.prepare(`SELECT ${COLUMNS} FROM memories ORDER BY path`).all<MemoryRow>();
     return results.map(toMemory);

@@ -42,7 +42,7 @@ describe("tool listing", () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ["append_memory", "delete_memory", "fetch", "list_memories", "read_memory", "recall", "search", "search_memory", "write_memory"].sort(),
+      ["append_memory", "delete_memory", "fetch", "health_check", "list_memories", "read_memory", "recall", "search", "search_memory", "write_memory"].sort(),
     );
     for (const t of tools) expect(t.description?.length).toBeGreaterThan(30);
     // Descriptions are sent in every chat, so keep them lean.
@@ -212,6 +212,28 @@ describe("/index.md", () => {
     await write("/a.md");
     const doc = JSON.parse((await call("fetch", { id: "/index.md" })).text);
     expect(doc.text).toContain("- /a.md — Writing style");
+  });
+});
+
+describe("health_check", () => {
+  it("reports server and database status with the memory count", async () => {
+    await write("/a.md");
+    const r = await call("health_check", {});
+    expect(r.isError).toBe(false);
+    expect(JSON.parse(r.text)).toMatchObject({ server: "exchange", status: "ok", database: "ok", memories: 1 });
+  });
+
+  it("reports an unreachable database without leaking details", async () => {
+    const broken = new D1MemoryStore(env.DB);
+    broken.count = () => Promise.reject(new Error("secret internal detail"));
+    const server = createMcpServer({ store: broken, baseUrl: "https://exchange.example", maxBodyBytes: MAX_BODY });
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: "t", version: "0" }, { jsonSchemaValidator: new CfWorkerJsonSchemaValidator() });
+    await Promise.all([server.connect(serverT), c.connect(clientT)]);
+    const res = (await c.callTool({ name: "health_check", arguments: {} })) as CallToolResult;
+    expect(res.isError).toBe(true);
+    expect(JSON.stringify(res.content)).toContain("unreachable");
+    expect(JSON.stringify(res.content)).not.toContain("secret internal detail");
   });
 });
 

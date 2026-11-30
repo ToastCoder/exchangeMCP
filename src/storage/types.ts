@@ -64,6 +64,8 @@ export interface MemoryStore {
   delete(path: string): Promise<boolean>;
   /** Ranked full-text search. */
   search(query: string, limit: number): Promise<SearchHit[]>;
+  /** Number of stored memories. Doubles as a connectivity and schema check. */
+  count(): Promise<number>;
   /** Every memory, for export/backup. */
   all(): Promise<Memory[]>;
 }
