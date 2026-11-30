@@ -42,9 +42,12 @@ describe("tool listing", () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ["append_memory", "delete_memory", "fetch", "list_memories", "read_memory", "search", "search_memory", "write_memory"].sort(),
+      ["append_memory", "delete_memory", "fetch", "list_memories", "read_memory", "recall", "search", "search_memory", "write_memory"].sort(),
     );
-    for (const t of tools) expect(t.description?.length).toBeGreaterThan(40);
+    for (const t of tools) expect(t.description?.length).toBeGreaterThan(30);
+    // Descriptions are sent in every chat, so keep them lean.
+    const totalChars = tools.reduce((n, t) => n + (t.description?.length ?? 0), 0);
+    expect(totalChars).toBeLessThan(1600);
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
     expect(byName.write_memory!.description).toMatch(/passwords/);
     expect(byName.search!.annotations?.readOnlyHint).toBe(true);
@@ -56,6 +59,7 @@ describe("tool listing", () => {
 
   it("sends server instructions", () => {
     expect(client.getInstructions()).toMatch(/Never store secrets/);
+    expect(client.getInstructions()!.length).toBeLessThan(500);
   });
 });
 
@@ -67,9 +71,10 @@ describe("write_memory / read_memory", () => {
 
     const r = await call("read_memory", { path: "/writing/style.md" });
     expect(r.isError).toBe(false);
-    expect(r.text).toContain("source: claude");
-    expect(r.text).toContain('tags: ["writing","style"]');
     expect(r.text).toContain('---\nname: style\ndescription: "Writing style"\n---');
+    expect(r.text).not.toContain("created_at");
+    const stored = await new D1MemoryStore(env.DB).get("/writing/style.md");
+    expect(stored).toMatchObject({ source: "claude", tags: ["writing", "style"] });
     expect(r.text).toContain("- [stated] Prefers British spelling");
   });
 
@@ -102,11 +107,9 @@ describe("list_memories", () => {
     await write("/writing/style.md");
     await write("/food/diet.md", { description: "Diet" });
     const all = await call("list_memories", {});
-    expect(all.text).toMatch(/^2 memories:/);
-    expect(all.text).toContain("- /food/diet.md — Diet (updated ");
+    expect(all.text).toBe("- /food/diet.md — Diet\n- /writing/style.md — Writing style");
     const writing = await call("list_memories", { prefix: "writing" });
-    expect(writing.text).toMatch(/^1 memory:/);
-    expect(writing.text).not.toContain("/food/");
+    expect(writing.text).toBe("- /writing/style.md — Writing style");
   });
 });
 
@@ -117,7 +120,7 @@ describe("append_memory", () => {
     expect(a.isError).toBe(false);
     const r = await call("read_memory", { path: "/a.md" });
     expect(r.text).toMatch(/British spelling\n- \[stated\] Uses Oxford commas\n$/);
-    expect(r.text).toContain("source: gemini");
+    expect((await new D1MemoryStore(env.DB).get("/a.md"))!.source).toBe("gemini");
   });
 
   it("errors on missing memory, empty content and size overflow", async () => {
@@ -144,10 +147,71 @@ describe("search_memory", () => {
     await write("/writing/style.md");
     await write("/food/diet.md", { description: "Diet", body: "- [stated] Vegetarian", tags: ["food"] });
     const r = await call("search_memory", { query: "british", limit: 5 });
-    expect(r.text).toMatch(/^1\. \/writing\/style\.md — Writing style/);
-    expect(r.text).toContain("**British**");
+    expect(r.text).toMatch(/^\/writing\/style\.md — Writing style\n- \[stated\] Prefers British spelling$/);
+    expect(r.text).not.toContain("score");
+    expect(r.text).not.toContain("updated");
     expect((await call("search_memory", { query: "zzz" })).text).toBe('No memories match "zzz".');
     expect((await call("search_memory", { query: "x", limit: 0 })).isError).toBe(true);
+  });
+});
+
+describe("search_memory previews", () => {
+  it("uses a highlighted snippet for long bodies", async () => {
+    await write("/long.md", { body: `- [stated] ${"filler ".repeat(70)} zebrafish ${"more ".repeat(70)}` });
+    const r = await call("search_memory", { query: "zebrafish" });
+    expect(r.text).toContain("**zebrafish**");
+    expect(r.text.length).toBeLessThan(500);
+  });
+});
+
+describe("recall", () => {
+  it("returns top matches with content in one call, minus frontmatter", async () => {
+    await write("/writing/style.md");
+    await write("/food/diet.md", { description: "Diet", body: "- [stated] Vegetarian" });
+    const r = await call("recall", { query: "british spelling" });
+    expect(r.isError).toBe(false);
+    expect(r.text).toBe("/writing/style.md — Writing style\n- [stated] Prefers British spelling");
+    expect(r.text).not.toContain("---");
+  });
+
+  it("caps per-hit and total output and respects limit", async () => {
+    for (let i = 0; i < 6; i++) await write(`/big${i}.md`, { body: `- [stated] zebrafish ${"x".repeat(1900)}` });
+    const r = await call("recall", { query: "zebrafish", limit: 5 });
+    expect(r.text.length).toBeLessThanOrEqual(6000 + 5 * 120);
+    expect(r.text).toContain("…");
+    const three = await call("recall", { query: "zebrafish" });
+    expect(three.text.split("\n\n").length).toBe(3);
+  });
+
+  it("explains misses and points at the index", async () => {
+    const r = await call("recall", { query: "nothing here" });
+    expect(r.text).toContain("/index.md");
+    expect((await call("recall", { query: "x", limit: 0 })).isError).toBe(true);
+  });
+});
+
+describe("/index.md", () => {
+  it("is generated from all memories and never stored", async () => {
+    expect((await call("read_memory", { path: "/index.md" })).text).toBe("# Memory index\n\n(empty)");
+    await write("/writing/style.md");
+    await write("/food/diet.md", { description: "Diet" });
+    const idx = await call("read_memory", { path: "index" });
+    expect(idx.text).toBe("# Memory index (2)\n\n- /food/diet.md — Diet\n- /writing/style.md — Writing style");
+    expect(await new D1MemoryStore(env.DB).get("/index.md")).toBeNull();
+    await call("delete_memory", { path: "/food/diet.md" });
+    expect((await call("read_memory", { path: "/index.md" })).text).not.toContain("diet");
+  });
+
+  it("is reserved: cannot be written, appended or deleted", async () => {
+    expect((await write("/index.md")).isError).toBe(true);
+    expect((await call("append_memory", { path: "/index.md", content: "x", source: "claude" })).isError).toBe(true);
+    expect((await call("delete_memory", { path: "/index.md" })).isError).toBe(true);
+  });
+
+  it("is available through fetch", async () => {
+    await write("/a.md");
+    const doc = JSON.parse((await call("fetch", { id: "/index.md" })).text);
+    expect(doc.text).toContain("- /a.md — Writing style");
   });
 });
 

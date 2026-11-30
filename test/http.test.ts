@@ -70,7 +70,7 @@ describe("/mcp protocol", () => {
     expect(res.headers.get("mcp-session-id")).toBeNull();
     const body = (await res.json()) as { result: { serverInfo: { name: string }; instructions: string } };
     expect(body.result.serverInfo.name).toBe("exchange");
-    expect(body.result.instructions).toMatch(/exchange/);
+    expect(body.result.instructions).toMatch(/recall/);
   });
 
   it("round-trips a write then read over HTTP across separate requests", async () => {
@@ -83,7 +83,6 @@ describe("/mcp protocol", () => {
     const read = await rpc(`/mcp/${TOKEN}`, "tools/call", { name: "read_memory", arguments: { path: "/writing/style.md" } });
     const body = (await read.json()) as { result: { content: { text: string }[] } };
     expect(body.result.content[0]!.text).toContain("Short sentences");
-    expect(body.result.content[0]!.text).toContain("source: chatgpt");
   });
 
   it("rejects GET on /mcp with 405 and bad JSON with 400", async () => {
@@ -158,6 +157,15 @@ describe("GET /memory/<path>", () => {
     expect(res.headers.get("Content-Type")).toContain("text/markdown");
     expect(await res.text()).toContain("Short sentences");
     expect((await fetchWorker("/memory/nope.md", { headers: auth })).status).toBe(404);
+  });
+});
+
+describe("GET /memory/index.md", () => {
+  it("serves the generated index", async () => {
+    await seed();
+    const res = await fetchWorker("/memory/index.md", { headers: auth });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("- /writing/style.md — Style");
   });
 });
 
