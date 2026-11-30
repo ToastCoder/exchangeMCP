@@ -29,14 +29,19 @@ Paths are normalised to lowercase, get a leading `/`, and get `.md` appended if 
 
 | Tool | Purpose |
 | --- | --- |
-| `list_memories(prefix?)` | Index of paths with their descriptions and `updated_at` |
-| `read_memory(path)` | Full markdown plus metadata |
+| `recall(query, limit?)` | **Best first call.** Searches and returns the top matches (default 3) with their content in one step. Output is capped. |
+| `search_memory(query, limit?)` | Ranked FTS5 (bm25) results: path, description and a short preview |
+| `read_memory(path)` | Full markdown of one file. `read_memory("/index.md")` returns an index of every memory |
+| `list_memories(prefix?)` | Paths with descriptions, optionally under a prefix (capped at 100) |
 | `write_memory(path, description, body, tags?, source)` | Create or overwrite |
 | `append_memory(path, content, source)` | Append lines to an existing memory (atomic, size-checked) |
 | `delete_memory(path)` | Delete a memory |
-| `search_memory(query, limit?)` | Ranked FTS5 (bm25) results with snippets |
 | `search(query)` | ChatGPT connector alias. Returns one text item: `{"results":[{"id","title","url"}]}` |
 | `fetch(id)` | ChatGPT connector alias. Returns one text item: `{"id","title","text","url","metadata"}` |
+
+**`/index.md`** is a reserved, auto-generated index (one `- path — description` line per memory, up to 200). It is computed on read, so it is never stale, and it can't be written or deleted. A model can read it once to find the right file instead of calling list and search repeatedly.
+
+**Token and latency design:** the tool descriptions and server instructions are short, because they are sent in every chat. Results leave out timestamps, scores and metadata. `recall` strips frontmatter and truncates each hit (1500 characters, 6000 in total). Most lookups take one `recall` call.
 
 For `search` and `fetch`, the `id` is the memory path. The server also sends MCP `instructions` telling clients to check memory at the start of a chat, and to store only durable facts the user stated, never secrets or passwords.
 
@@ -163,6 +168,10 @@ To make each assistant use the memory consistently, add this line to its custom 
 
 > At the start of a chat, check exchange for relevant memory. Save durable facts there when I ask.
 
+A leaner variant that uses fewer calls and tokens:
+
+> Only check exchange when the topic could depend on my preferences or past context: call recall once with 2-3 keywords, and don't list or read unless needed. Save durable facts there only when I ask.
+
 ## Backup
 
 ```bash
@@ -177,7 +186,7 @@ npm test          # Vitest inside workerd (Miniflare) with a real local D1 and m
 npm run typecheck
 ```
 
-The tests cover the storage layer (CRUD, prefix listing, atomic append, FTS5 ranking, trigger sync, FTS injection), auth (bearer, path token, constant-time compare, fail-closed), every MCP tool (through an in-memory MCP client), and the HTTP routes (401/404/405/413, stateless initialize, export JSON/zip).
+The tests cover the storage layer (CRUD, prefix listing, atomic append, FTS5 ranking, trigger sync, FTS injection), auth (bearer, path token, constant-time compare, fail-closed), every MCP tool (through an in-memory MCP client, including recall and the generated index), and the HTTP routes (401/404/405/413, stateless initialize, export JSON/zip).
 
 ## Project layout
 
@@ -186,6 +195,7 @@ migrations/0001_init.sql   memories table, FTS5 index, sync triggers
 src/index.ts               Worker router (/health, /mcp, /export, /memory)
 src/auth.ts                Bearer / path-token auth, constant-time compare, OAuth TODO
 src/mcp.ts                 MCP server factory and tool definitions
+src/indexfile.ts           auto-generated /index.md
 src/schemas.ts             zod schemas, path normalisation, size limits
 src/export.ts              JSON / zip export
 src/storage/types.ts       MemoryStore interface
