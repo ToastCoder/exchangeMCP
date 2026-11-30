@@ -97,3 +97,18 @@ export function ensureFrontmatter(path: string, description: string, body: strin
   const rest = body.trim();
   return `---\nname: ${name}\ndescription: "${desc}"\n---\n${rest ? `\n${rest}\n` : ""}`;
 }
+
+/** Reserved path: an auto-generated index of every memory (never stored). */
+export const INDEX_PATH = "/index.md";
+
+/** Remove a leading YAML frontmatter block; saves tokens when the description is shown separately. */
+export function stripFrontmatter(body: string): string {
+  const m = /^\s*---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(body);
+  return (m ? body.slice(m[0].length) : body).trim();
+}
+
+/** Collapse whitespace and cut to `max` characters, adding an ellipsis when cut. */
+export function truncate(text: string, max: number): string {
+  const t = text.trim();
+  return t.length <= max ? t : `${t.slice(0, max).trimEnd()} …`;
+}

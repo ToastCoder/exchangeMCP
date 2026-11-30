@@ -32,6 +32,8 @@ export interface SearchHit {
   description: string;
   tags: string[];
   updatedAt: string;
+  /** Full markdown body (callers truncate for display). */
+  body: string;
   /** Short excerpt with matches wrapped in `**`. */
   snippet: string;
   /** Relevance score; higher is better. */

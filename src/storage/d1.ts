@@ -20,6 +20,7 @@ interface MemoryRow {
 interface SearchRow {
   path: string;
   description: string;
+  body: string;
   tags: string;
   updated_at: string;
   snippet: string;
@@ -137,7 +138,7 @@ export class D1MemoryStore implements MemoryStore {
       if (!match) return [];
       const { results } = await this.db
         .prepare(
-          `SELECT m.path, m.description, m.tags, m.updated_at,
+          `SELECT m.path, m.description, m.body, m.tags, m.updated_at,
                   snippet(memories_fts, -1, '**', '**', '…', 16) AS snippet,
                   bm25(memories_fts, 2.0, 3.0, 1.0, 2.0) AS score
            FROM memories_fts
@@ -152,6 +153,7 @@ export class D1MemoryStore implements MemoryStore {
         return results.map((r) => ({
           path: r.path,
           description: r.description,
+          body: r.body,
           tags: parseTags(r.tags),
           updatedAt: r.updated_at,
           snippet: r.snippet,
