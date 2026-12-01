@@ -117,6 +117,31 @@ describe("D1MemoryStore", () => {
     expect((await s.search("british", 2)).length).toBe(2);
   });
 
+  it("does not match on stopwords alone", async () => {
+    const s = store();
+    await s.put({
+      path: "/food/diet.md",
+      description: "Dietary preferences",
+      body: "- [stated] the user is vegetarian\n- [stated] the user's city is Zürich",
+      tags: [],
+      source: "claude",
+    });
+
+    expect(await s.search("what is the weather in the town", 10)).toEqual([]);
+    expect(await s.search("what's the weather", 10)).toEqual([]);
+    expect(await s.search("what is the", 10)).toEqual([]);
+    expect((await s.search("is the user vegetarian", 10)).length).toBe(1);
+    expect((await s.search("what is the weather in Zürich", 10)).length).toBe(1);
+  });
+
+  it("still finds short topics that look like filler words", async () => {
+    const s = store();
+    await s.put({ path: "/work/team.md", ...base, body: "- [stated] Will and May work in IT in the US, room 42" });
+    for (const q of ["IT", "us", "Will", "may", "42"]) {
+      expect((await s.search(q, 10)).map((h) => h.path), q).toEqual(["/work/team.md"]);
+    }
+  });
+
   it("returns all memories for export", async () => {
     const s = store();
     await s.put({ path: "/b.md", ...base });
@@ -127,8 +152,29 @@ describe("D1MemoryStore", () => {
 
 describe("buildFtsQuery", () => {
   it("quotes tokens and drops operators", () => {
-    expect(buildFtsQuery('foo "bar" OR baz*', "and")).toBe('"foo" AND "bar" AND "or" AND "baz"');
-    expect(buildFtsQuery("a b", "or")).toBe('"a" OR "b"');
+    expect(buildFtsQuery('foo "bar" OR baz*', "and")).toBe('"foo" AND "bar" AND "baz"');
+    expect(buildFtsQuery("foo NOT NEAR(baz)", "and")).toBe('"foo" AND "not" AND "near" AND "baz"');
+    expect(buildFtsQuery("vitamin b", "or")).toBe('"vitamin" OR "b"');
     expect(buildFtsQuery("  ", "and")).toBeNull();
+  });
+
+  it("drops stopwords in both modes", () => {
+    expect(buildFtsQuery("What is the weather in the city?", "and")).toBe('"weather" AND "city"');
+    expect(buildFtsQuery("What is the weather in the city?", "or")).toBe('"weather" OR "city"');
+    expect(buildFtsQuery("what is the", "and")).toBeNull();
+    expect(buildFtsQuery("what is the", "or")).toBeNull();
+  });
+
+  it("keeps possible topics, numbers and non-English words", () => {
+    expect(buildFtsQuery("it us am can will may no not", "or")).toBe(
+      '"it" OR "us" OR "am" OR "can" OR "will" OR "may" OR "no" OR "not"',
+    );
+    expect(buildFtsQuery("café 東京 2026", "and")).toBe('"café" AND "東京" AND "2026"');
+    expect(buildFtsQuery("the user's O'Brien what’s", "and")).toBe('"user" AND "o" AND "brien"');
+  });
+
+  it("applies the 16 token cap after removing stopwords", () => {
+    const words = Array.from({ length: 16 }, (_, i) => `w${i}`);
+    expect(buildFtsQuery(`what is the ${words.join(" ")}`, "or")).toBe(words.map((w) => `"${w}"`).join(" OR "));
   });
 });

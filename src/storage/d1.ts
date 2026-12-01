@@ -51,13 +51,30 @@ function toMemory(row: MemoryRow): Memory {
   };
 }
 
+// Filler words that would otherwise match almost any memory. Deliberately short:
+// words that can be a topic or a name ("it", "us", "am", "can", "will", "may",
+// "no", "not") are left out.
+const STOPWORDS = new Set(
+  `a an the
+   and or but if than then so
+   of to in on at by for from with about into as
+   is are was were be been being do does did have has had
+   i me my you your he him his she her they them their we our
+   this that these those there here
+   what which who whom whose when where why how
+   any some`.split(/\s+/),
+);
+
 /**
  * Turn free text into a safe FTS5 MATCH expression. Every word is quoted, so
- * user input can never inject FTS5 operators or cause syntax errors.
+ * user input can never inject FTS5 operators or cause syntax errors. English
+ * stopwords are dropped; returns null when no searchable word is left.
  */
 export function buildFtsQuery(query: string, mode: "and" | "or"): string | null {
-  const tokens = query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
-  const unique = [...new Set(tokens)].slice(0, 16);
+  // Strip "'s" first, so "what's" does not leave an "s" matching every possessive.
+  const text = query.toLowerCase().replace(/(?<=\p{L})['’]s(?![\p{L}\p{N}_])/gu, "");
+  const tokens = text.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  const unique = [...new Set(tokens)].filter((t) => !STOPWORDS.has(t)).slice(0, 16);
   if (unique.length === 0) return null;
   return unique.map((t) => `"${t}"`).join(mode === "and" ? " AND " : " OR ");
 }
