@@ -142,8 +142,17 @@ export function stripFrontmatter(body: string): string {
   return (m ? body.slice(m[0].length) : body).trim();
 }
 
-/** Collapse whitespace and cut to `max` characters, adding an ellipsis when cut. */
+const graphemes = new Intl.Segmenter();
+
+/**
+ * Trim and cut to at most `max` UTF-16 units, adding an ellipsis when cut. The
+ * cut never lands inside a grapheme cluster (surrogate pair, emoji ZWJ sequence,
+ * combining marks), so the result may be shorter than `max`.
+ */
 export function truncate(text: string, max: number): string {
   const t = text.trim();
-  return t.length <= max ? t : `${t.slice(0, max).trimEnd()} …`;
+  if (t.length <= max) return t;
+  // containing() looks up the one cluster at `max` without iterating those before it.
+  const end = graphemes.segment(t).containing(max)?.index ?? 0;
+  return `${t.slice(0, end).trimEnd()} …`;
 }
