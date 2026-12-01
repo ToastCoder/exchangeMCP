@@ -106,6 +106,17 @@ function matchFrontmatter(body: string): RegExpExecArray | null {
 }
 
 /**
+ * Format a YAML double-quoted scalar. JSON.stringify escapes backslashes, quotes,
+ * newlines and C0 controls in a YAML-compatible way; the rest are escaped here.
+ */
+function yamlQuote(value: string): string {
+  return JSON.stringify(value).replace(
+    /[\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
+/**
  * If the body has no YAML frontmatter, prepend one following the memory-file
  * convention (name + description), so every stored memory is a well-formed
  * markdown file.
@@ -113,9 +124,13 @@ function matchFrontmatter(body: string): RegExpExecArray | null {
 export function ensureFrontmatter(path: string, description: string, body: string): string {
   if (matchFrontmatter(body)) return body;
   const name = path.split("/").pop()!.replace(/\.md$/, "");
-  const desc = description.replace(/"/g, '\\"');
+  // A plain `true`, `null` or `123` would be read as a non-string, so quote those.
+  const plain =
+    SEGMENT.test(name) &&
+    !/^(true|false|null|yes|no|on|off|y|n)$/i.test(name) &&
+    !/^(0b[01_]+|0o[0-7_]+|0x[0-9a-f_]+|\d[\d_]*(\.[\d_]*)?(e-?\d+)?|\d{4}-\d\d?-\d\d?)$/i.test(name);
   const rest = body.trim();
-  return `---\nname: ${name}\ndescription: "${desc}"\n---\n${rest ? `\n${rest}\n` : ""}`;
+  return `---\nname: ${plain ? name : yamlQuote(name)}\ndescription: ${yamlQuote(description)}\n---\n${rest ? `\n${rest}\n` : ""}`;
 }
 
 /** Reserved path: an auto-generated index of every memory (never stored). */
