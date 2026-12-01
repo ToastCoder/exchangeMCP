@@ -138,9 +138,25 @@ describe("GET /export", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("application/zip");
     const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
-    expect(Object.keys(files).sort()).toEqual(["MEMORY.md", "writing/style.md"]);
+    expect(Object.keys(files).sort()).toEqual(["_MEMORY.md", "writing/style.md"]);
     expect(strFromU8(files["writing/style.md"]!)).toContain("Short sentences");
-    expect(strFromU8(files["MEMORY.md"]!)).toContain("writing/style.md");
+    expect(strFromU8(files["_MEMORY.md"]!)).toContain("writing/style.md");
+  });
+
+  it("never lets the zip index collide with a memory path, ignoring case", async () => {
+    for (const path of ["/memory.md", "/notes/memory.md"]) {
+      await rpc("/mcp", "tools/call", {
+        name: "write_memory",
+        arguments: { path, description: "Mine", body: `body of ${path}`, source: "claude" },
+      }, auth);
+    }
+    const res = await fetchWorker("/export?format=zip", { headers: auth });
+    const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    const names = Object.keys(files);
+    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(names.length);
+    expect(strFromU8(files["memory.md"]!)).toContain("body of /memory.md");
+    expect(strFromU8(files["notes/memory.md"]!)).toContain("body of /notes/memory.md");
+    expect(strFromU8(files["_MEMORY.md"]!)).toContain("(memory.md)");
   });
 
   it("rejects unknown formats", async () => {

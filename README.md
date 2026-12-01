@@ -51,7 +51,7 @@ For `search` and `fetch`, the `id` is the memory path. The server also sends MCP
 | Route | Auth | Description |
 | --- | --- | --- |
 | `POST /mcp`, `POST /mcp/<token>` | yes | MCP endpoint. `GET` returns 405 because the server is stateless. |
-| `GET /export?format=json\|zip` | yes | Backup. JSON, or a zip of `.md` files plus a `MEMORY.md` index. `/export/<token>` also works. |
+| `GET /export?format=json\|zip` | yes | Backup. JSON, or a zip of `.md` files plus a `_MEMORY.md` index. `/export/<token>` also works. |
 | `GET /memory/<path>` | Bearer header only | Raw markdown of one memory. This is the `url` used in `search`/`fetch` results. |
 | `GET /health` | no | Returns `ok` |
 

@@ -31,10 +31,13 @@ export async function exportJson(store: MemoryStore): Promise<Response> {
   });
 }
 
-/** Zip backup: one .md file per memory at its path, plus MEMORY.md as an index. */
+/**
+ * Zip backup: one .md file per memory at its path, plus _MEMORY.md as an index.
+ * pathSchema rejects a leading "_", so no memory can collide with the index.
+ */
 export async function exportZip(store: MemoryStore): Promise<Response> {
   const memories = await store.all();
-  const files: Record<string, Uint8Array> = { "MEMORY.md": strToU8(indexMarkdown(memories)) };
+  const files: Record<string, Uint8Array> = { "_MEMORY.md": strToU8(indexMarkdown(memories)) };
   for (const m of memories) files[m.path.slice(1)] = strToU8(m.body);
   const zip = zipSync(files, { level: 6 });
   return new Response(zip, {
