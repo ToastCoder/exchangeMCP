@@ -86,12 +86,32 @@ export function formatZodError(err: z.ZodError): string {
 }
 
 /**
+ * Match a leading YAML frontmatter block, or return null. A body opening with
+ * `---` may just be a markdown horizontal rule, so the block must be closed by
+ * a `---` line and read as mapping metadata: a top-level `name:` or
+ * `description:` key, preceded only by other YAML (no prose or bullets).
+ */
+function matchFrontmatter(body: string): RegExpExecArray | null {
+  const m = /^\uFEFF?(?:[ \t]*\r?\n)*---\r?\n((?:.*\r?\n)*?)---(?:\r?\n|$)/.exec(body);
+  if (!m) return null;
+  let listAllowed = false; // true under a key with no inline value, e.g. `tags:`
+  for (const line of m[1]!.split(/\r?\n/)) {
+    if (/^(?:name|description):(?:\s|$)/.test(line)) return m;
+    if (/^(?:\s|#|$)/.test(line)) continue; // blank, comment or nested
+    if (listAllowed && /^-(?:\s|$)/.test(line)) continue;
+    if (!/^[\w"'][^:]*:(?:\s|$)/.test(line)) return null;
+    listAllowed = /:\s*(?:#.*)?$/.test(line);
+  }
+  return null;
+}
+
+/**
  * If the body has no YAML frontmatter, prepend one following the memory-file
  * convention (name + description), so every stored memory is a well-formed
  * markdown file.
  */
 export function ensureFrontmatter(path: string, description: string, body: string): string {
-  if (body.trimStart().startsWith("---")) return body;
+  if (matchFrontmatter(body)) return body;
   const name = path.split("/").pop()!.replace(/\.md$/, "");
   const desc = description.replace(/"/g, '\\"');
   const rest = body.trim();
@@ -103,7 +123,7 @@ export const INDEX_PATH = "/index.md";
 
 /** Remove a leading YAML frontmatter block; saves tokens when the description is shown separately. */
 export function stripFrontmatter(body: string): string {
-  const m = /^\s*---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(body);
+  const m = matchFrontmatter(body);
   return (m ? body.slice(m[0].length) : body).trim();
 }
 
